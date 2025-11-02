@@ -1,0 +1,55 @@
+services:
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: stage2_nginx
+    ports:
+      - "8080:80"
+    environment:
+      - ACTIVE_POOL=${ACTIVE_POOL}
+      - BLUE_UPSTREAM_HOST=app_blue
+      - GREEN_UPSTREAM_HOST=app_green
+      - UPSTREAM_PORT=${PORT:-8080}
+    volumes:
+      - ./nginx:/app
+      - ./nginx/nginx.conf.template:/app/nginx.conf.template:ro
+      - ./nginx/docker-entrypoint.sh:/app/docker-entrypoint.sh:ro
+      - ./nginx/logs:/var/log/nginx
+    entrypoint: ["/app/docker-entrypoint.sh"]
+    depends_on:
+      - app_blue
+      - app_green
+
+  app_blue:
+    image: ${BLUE_IMAGE}
+    container_name: stage2_app_blue
+    environment:
+      - PORT=${PORT:-8080}
+      - RELEASE_ID=${RELEASE_ID_BLUE}
+      - APP_POOL=blue
+    ports:
+      - "8081:${PORT:-8080}"
+
+  app_green:
+    image: ${GREEN_IMAGE}
+    container_name: stage2_app_green
+    environment:
+      - PORT=${PORT:-8080}
+      - RELEASE_ID=${RELEASE_ID_GREEN}
+      - APP_POOL=green
+    ports:
+      - "8082:${PORT:-8080}"
+
+  alert_watcher:
+    build:
+      context: ./watcher
+    container_name: alert_watcher
+    environment:
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - ERROR_RATE_THRESHOLD=${ERROR_RATE_THRESHOLD:-2}
+      - WINDOW_SIZE=${WINDOW_SIZE:-200}
+      - ALERT_COOLDOWN_SEC=${ALERT_COOLDOWN_SEC:-300}
+    volumes:
+      - ./nginx/logs:/var/log/nginx
+    depends_on:
+      - nginx
+
